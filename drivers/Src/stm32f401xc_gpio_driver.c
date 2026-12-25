@@ -107,7 +107,39 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
 	}
 	else
 	{
-		// this part will be coded later (interrupt mode)
+		if(pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode == GPIO_MODE_IT_FT)
+		{
+			// 1) Configure the FTSR
+			EXTI->FTSR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
+
+			// Clear the corresponding RSTR bit
+			EXTI->RTSR &= ~(0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
+		}
+		else if(pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode == GPIO_MODE_IT_RT)
+		{
+			// 1) Configure the RTSR
+			EXTI->RTSR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
+
+			// Clear the corresponding FSTR bit
+			EXTI->FTSR &= ~(0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
+		}
+		else if(pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode == GPIO_MODE_IT_RFT)
+		{
+			// 1) Configure both RTSR and FTSR
+			EXTI->RTSR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
+			EXTI->FTSR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
+		}
+
+		// 2) Configure the GPIO port select in SYSCFG_EXTICR
+		uint8_t exticr_idx = pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber / 4;
+		uint8_t exticr_sect = pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber % 4;
+		uint8_t portcode = GPIO_BASEADDR_TO_CODE(pGPIO_Handle->pGPIOx);
+
+		SYSCFG_PCLK_EN();
+		SYSCFG->EXTICR[exticr_idx] = (portcode << (exticr_sect * 4));
+
+		// 3) Enable the EXTI delivery using IMR
+		EXTI->IMR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
 	}
 
 	temp = 0;

@@ -101,18 +101,22 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
 	if(pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode <= GPIO_MODE_ANALOG)
 	{
 		// The non interrupt mode
-		temp = (pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber));
+		uint32_t maskedMode = (uint32_t)(0x3U & pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode);
+		temp = (maskedMode << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber));
 		pGPIO_Handle->pGPIOx->MODER &= ~(0x3U << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber)); // clearing
 		pGPIO_Handle->pGPIOx->MODER |= temp; // setting
 	}
 	else
 	{
+		// Interrupt mode
+		pGPIO_Handle->pGPIOx->MODER &= ~(0x3U << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber));
+
 		if(pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode == GPIO_MODE_IT_FT)
 		{
 			// 1) Configure the FTSR
 			EXTI->FTSR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
 
-			// Clear the corresponding RSTR bit
+			// Clear the corresponding RTSR bit
 			EXTI->RTSR &= ~(0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
 		}
 		else if(pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode == GPIO_MODE_IT_RT)
@@ -120,7 +124,7 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
 			// 1) Configure the RTSR
 			EXTI->RTSR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
 
-			// Clear the corresponding FSTR bit
+			// Clear the corresponding FTSR bit
 			EXTI->FTSR &= ~(0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
 		}
 		else if(pGPIO_Handle->GPIO_PinConfig.GPIO_PinMode == GPIO_MODE_IT_RFT)
@@ -136,7 +140,8 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
 		uint8_t portcode = GPIO_BASEADDR_TO_CODE(pGPIO_Handle->pGPIOx);
 
 		SYSCFG_PCLK_EN();
-		SYSCFG->EXTICR[exticr_idx] = (portcode << (exticr_sect * 4));
+		SYSCFG->EXTICR[exticr_idx] &= ~(0xFU << (exticr_sect * 4));
+		SYSCFG->EXTICR[exticr_idx] |= (portcode << (exticr_sect * 4));
 
 		// 3) Enable the EXTI delivery using IMR
 		EXTI->IMR |= (0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
@@ -145,21 +150,24 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
 	temp = 0;
 
 	// 2) Configure the speed
-	temp = (pGPIO_Handle->GPIO_PinConfig.GPIO_PinSpeed << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber));
+	uint32_t maskedSpeed = (uint32_t)(0x3U & pGPIO_Handle->GPIO_PinConfig.GPIO_PinSpeed);
+	temp = (maskedSpeed << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber));
 	pGPIO_Handle->pGPIOx->OSPEEDER &= ~(0x3U << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber)); // clearing
 	pGPIO_Handle->pGPIOx->OSPEEDER |= temp;
 
 	temp = 0;
 
 	// 3) Configure the PUPD settings
-	temp = (pGPIO_Handle->GPIO_PinConfig.GPIO_PinPuPdControl << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber));
+	uint32_t maskedPuPdControl = (uint32_t)(0x3U & pGPIO_Handle->GPIO_PinConfig.GPIO_PinPuPdControl);
+	temp = (maskedPuPdControl << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber));
 	pGPIO_Handle->pGPIOx->PUPDR &= ~(0x3U << (2 * pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber)); // clearing
 	pGPIO_Handle->pGPIOx->PUPDR |= temp;
 
 	temp = 0;
 
 	// 4) Configure the OPTYPE
-	temp = (pGPIO_Handle->GPIO_PinConfig.GPIO_PinOPType << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
+	uint32_t maskedOPType = (uint32_t)(0x1U & pGPIO_Handle->GPIO_PinConfig.GPIO_PinOPType);
+	temp = (maskedOPType << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber);
 	pGPIO_Handle->pGPIOx->OTYPER &= ~(0x1U << pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber); // clearing
 	pGPIO_Handle->pGPIOx->OTYPER |= temp;
 
@@ -173,15 +181,16 @@ void GPIO_Init(GPIO_Handle_t *pGPIO_Handle)
 
 		registerIndex = pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber / 8;
 		shift = pGPIO_Handle->GPIO_PinConfig.GPIO_PinNumber % 8;
+		uint32_t maskedAltFunMode = (uint32_t)(0xFU & pGPIO_Handle->GPIO_PinConfig.GPIO_PinAltFunMode);
 		pGPIO_Handle->pGPIOx->AFR[registerIndex] &= ~(0xFU << (4 * shift));
-		pGPIO_Handle->pGPIOx->AFR[registerIndex] |= (pGPIO_Handle->GPIO_PinConfig.GPIO_PinAltFunMode << (4 * shift));
+		pGPIO_Handle->pGPIOx->AFR[registerIndex] |= (maskedAltFunMode << (4 * shift));
 	}
 }
 
 /***********************************************************************************************************
  * @fn							- GPIO_DeInit
  *
- * @brief						- This function disables the GPIO pin
+ * @brief						- This function resets all registers of the given GPIO port
  *
  * @param[in]					- Base address of the GPIO peripheral
  *
@@ -279,11 +288,11 @@ void GPIO_WriteToOutputPin(GPIO_RegDef_t *pGPIOx, uint8_t PinNumber, uint8_t Val
 {
 	if(Value == GPIO_PIN_SET)
 	{
-		pGPIOx->ODR |= ( 1 << PinNumber );
+		pGPIOx->ODR |= (0x1U << PinNumber);
 	}
 	else
 	{
-		pGPIOx->ODR &= ~( 1 << PinNumber );
+		pGPIOx->ODR &= ~(0x1U << PinNumber);
 	}
 }
 
@@ -320,20 +329,113 @@ void GPIO_WriteToOutputPort(GPIO_RegDef_t *pGPIOx, uint16_t Value)
 
 void GPIO_ToggleOutputPin(GPIO_RegDef_t *pGPIOx, uint8_t PinNumber)
 {
-	pGPIOx->ODR ^= ( 1 << PinNumber );
+	pGPIOx->ODR ^= (0x1U << PinNumber);
 }
 
 /*
-	IRQ configuration and IRS handling
+	IRQ configuration and ISR handling
 */
 
-void GPIO_IRQConfig(uint8_t IRQNumber, uint8_t IRQPriority, uint8_t EnorDi)
-{
+/***********************************************************************************************************
+ * @fn							- GPIO_IRQInterruptConfig
+ *
+ * @brief						- This function enables or disables the interrupt for a particular IRQ number
+ *
+ * @param[in]					- Interrupt request number
+ * @param[in]					- Enable or disable the interrupt
+ *
+ * @return						- none
+ *
+ * @Note						- none
+ */
 
+void GPIO_IRQInterruptConfig(uint8_t IRQNumber, uint8_t EnorDi)
+{
+	if(EnorDi == ENABLE)
+	{
+		if(IRQNumber <= 31)
+		{
+			// Program ISER0 register
+			*NVIC_ISER0 = (0x1U << IRQNumber);
+		}
+		else if(IRQNumber > 31 && IRQNumber < 64)
+		{
+			// Program ISER1 register
+			*NVIC_ISER1 = (0x1U << (IRQNumber % 32));
+		}
+		else if(IRQNumber >= 64 && IRQNumber < 96)
+		{
+			// Program ISER2 register
+			*NVIC_ISER2 = (0x1U << (IRQNumber % 64));
+		}
+	}
+	else
+	{
+		if(IRQNumber <= 31)
+		{
+			// Program ICER0 register
+			*NVIC_ICER0 = (0x1U << IRQNumber);
+		}
+		else if(IRQNumber > 31 && IRQNumber < 64)
+		{
+			// Program ICER1 register
+			*NVIC_ICER1 = (0x1U << (IRQNumber % 32));
+		}
+		else if(IRQNumber >= 64 && IRQNumber < 96)
+		{
+			// Program ICER2 register
+			*NVIC_ICER2 = (0x1U << (IRQNumber % 64));
+		}
+	}
 }
+
+/***********************************************************************************************************
+ * @fn							- GPIO_IRQPriorityConfig
+ *
+ * @brief						- This function sets priority for the given interrupt request number
+ *
+ * @param[in]					- Interrupt request number
+ * @param[in]					- Interrupt request priority
+ *
+ * @return						- none
+ *
+ * @Note						- none
+ */
+
+void GPIO_IRQPriorityConfig(uint8_t IRQNumber, uint8_t IRQPriority)
+{
+	// 1) Finding out the IPR register
+	uint8_t iprx = IRQNumber / 4;
+	uint8_t iprxSection = IRQNumber % 4;
+	uint8_t shiftAmount = (8 * iprxSection) + (8 - NO_PR_BITS_IMPLEMENTED);
+
+	// Clearing the priority
+	*(NVIC_PR_BASE_ADDR + iprx) &= ~(0xFU << shiftAmount);
+
+	// Setting new priority
+	uint32_t maskedPriority = (uint32_t)(0x0FU & IRQPriority);
+	*(NVIC_PR_BASE_ADDR + iprx) |= (maskedPriority << shiftAmount);
+}
+
+/***********************************************************************************************************
+ * @fn							- GPIO_IRQHandling
+ *
+ * @brief						- This function clears the pending register for a given pin
+ *
+ * @param[in]					- Pin number to clear the pending register for
+ *
+ * @return						- none
+ *
+ * @Note						- none
+ */
 
 void GPIO_IRQHandling(uint8_t PinNumber)
 {
-
+	// Clear the EXTI PR register corresponding to the pin number
+	if(EXTI->PR & (0x1U << PinNumber))
+	{
+		// Clear the PR bit
+		EXTI->PR = (0x1U << PinNumber);
+	}
 }
 
